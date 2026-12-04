@@ -1,0 +1,18 @@
+# Managed by grigals/app-standards (appkit.py sync). Change it there.
+# Push a tag vX.Y.Z matching app/Cargo.toml on a main commit whose CI passed: `appkit.py release X.Y.Z`.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  release:
+    uses: grigals/app-standards/.github/workflows/app-release.yml@{{STANDARDS_REF}}
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      attestations: write
+    with:
+      app-name: {{APP_NAME}}

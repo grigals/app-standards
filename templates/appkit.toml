@@ -1,0 +1,29 @@
+# Per-app settings for grigals/app-standards. The only file that differs between apps.
+standards = "v1.0.0"            # tag of app-standards this app follows; bump, then `appkit.py sync`
+
+[app]
+name = "NetScan"                # display name: install folder, Start menu, uninstall entry, release title
+crate = "netscan"               # package name in app/Cargo.toml
+exe = "netscan.exe"             # what cargo builds in app/target/release
+installed_exe = "NetScan.exe"   # file name after install
+repo = "grigals/netscan"        # only source the updater accepts
+
+[check]
+feature_sets = ["", "--no-default-features"]
+
+[package]
+rustflags = "-C target-feature=+crt-static"
+extra_files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
+portable_zip = false
+
+[install]
+expect = ["NetScan.exe", "THIRD-PARTY-LICENSES.txt"]
+
+[probe]
+args = ["--demo"]
+idle_seconds = 30
+startup_ms = 1500
+idle_cpu_ms = 300
+working_set_mb = 120
+private_growth_mb = 10
+handle_growth = 50

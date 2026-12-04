@@ -1,0 +1,75 @@
+# Reusable release. Compiles nothing: publishes the dist/ that app-ci.yml built on main
+# for the tagged commit. A tag with a dash (v1.2.0-beta.1) becomes a pre-release (Test channel).
+name: App release
+
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        description: "Display name, as in appkit.toml (e.g. NetScan)"
+        type: string
+        required: true
+      ci-workflow:
+        description: "File name of the app's CI workflow"
+        type: string
+        default: ci.yml
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag matches app/Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in app/Cargo.toml"
+            exit 1
+          fi
+      - name: Take the files CI built on main for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_FILE: ${{ inputs.ci-workflow }}
+        run: |
+          runs() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow "$CI_FILE" --branch main --commit "$GITHUB_SHA" \
+              --limit 20 --json databaseId,status,conclusion,event \
+              --jq "[.[] | select(.event == \"push\" or .event == \"workflow_dispatch\")] | $1"
+          }
+          for id in $(runs 'map(select(.status != "completed")) | .[].databaseId'); do
+            gh run watch "$id" --repo "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+          done
+          id=$(runs 'map(select(.conclusion == "success")) | .[0].databaseId // empty')
+          if [ -z "$id" ]; then
+            echo "::error::CI on main has not passed for $GITHUB_SHA. Tag a commit of main whose CI passed."
+            exit 1
+          fi
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" --name dist --dir dist
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app-name }}
+        run: |
+          pre=()
+          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* "${pre[@]}" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$APP $GITHUB_REF_NAME"

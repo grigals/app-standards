@@ -1,0 +1,23 @@
+# Keeps this repository safe to be public and its scripts working.
+name: Self check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No personal data
+        run: |
+          if grep -rInE '[A-Za-z]:\\Users\\|/home/[a-z]+/|@gmail\.com|ghp_[A-Za-z0-9]{20,}|github_pat_' --exclude-dir=.git --exclude=self-check.yml .; then
+            echo "::error::Personal path, e-mail or token found"; exit 1
+          fi
+      - name: Scripts parse
+        run: python3 -m py_compile scripts/*.py && python3 scripts/appkit.py --help > /dev/null
