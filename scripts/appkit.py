@@ -298,24 +298,30 @@ def cmd_probe(a) -> int:
         return fail(f"the app exited with code {proc.returncode} before showing a window")
     if not has_window():
         return fail("no visible window within 20 s")
-    time.sleep(3)  # settle: first frames, fonts, caches
-    first = sample()
-    time.sleep(b.get("idle_seconds", 30))
-    if proc.poll() is not None:
-        return fail(f"the app exited with code {proc.returncode} while idle")
-    last = sample()
+    time.sleep(b.get("settle_seconds", 10))  # first frames, fonts, caches, tray, background threads
+    # Sample every 5 s. Growth is judged over the second half only: start-up work that is still
+    # finishing levels off there, while a real leak keeps climbing.
+    samples = [sample()]
+    idle = b.get("idle_seconds", 30)
+    for _ in range(max(2, idle // 5)):
+        time.sleep(5)
+        if proc.poll() is not None:
+            return fail(f"the app exited with code {proc.returncode} while idle")
+        samples.append(sample())
+    first, mid, last = samples[0], samples[len(samples) // 2], samples[-1]
     proc.terminate()
     out.close()
     report = {
         "startup_ms": round(startup_ms),
         "idle_cpu_ms": round(last["cpu_ms"] - first["cpu_ms"]),
         "working_set_mb": round(last["ws_mb"], 1),
-        "private_growth_mb": round(last["private_mb"] - first["private_mb"], 1),
-        "handle_growth": last["handles"] - first["handles"],
+        "private_growth_mb": round(last["private_mb"] - mid["private_mb"], 1),
+        "handle_growth": last["handles"] - mid["handles"],
     }
-    (ROOT / "probe-report.json").write_text(json.dumps(report, indent=2), "utf-8")
+    series = {"handles": [s["handles"] for s in samples], "private_mb": [round(s["private_mb"], 1) for s in samples]}
+    (ROOT / "probe-report.json").write_text(json.dumps({**report, "every_5s": series}, indent=2), "utf-8")
     bad = [f"{k} {v} > {b[k]}" for k, v in report.items() if k in b and v > b[k]]
-    line = ", ".join(f"{k} {v}" for k, v in report.items())
+    line = ", ".join(f"{k} {v}" for k, v in report.items()) + f"\n  handles every 5 s: {series['handles']}"
     if bad or first["ws_mb"] <= 0:
         print(f"FAIL  probe: {'; '.join(bad) or 'could not read the process'}\n  {line}")
         return 1

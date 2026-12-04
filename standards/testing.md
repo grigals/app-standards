@@ -18,10 +18,10 @@ The app runs with `--demo` on the runner. `appkit.py probe` samples the process 
 | CPU time while idle (30 s, window shown, no input) | busy repaint loops, spinning threads | 300 ms |
 | CPU time while hidden in the tray (next) | timers that never sleep | 100 ms |
 | Working set after settle | memory hog | per app |
-| Private bytes growth over the run | leaks | 10 MB |
-| Handle count growth | handle leaks | 50 |
+| Private bytes growth, second half of the run | leaks | 10 MB |
+| Handle count growth, second half of the run | handle leaks | 50 |
 
-CPU *time* (not %) is used because it is stable on shared runners. Budgets are set at ~2x today's measured value, so a real regression fails and noise does not.
+The app settles for 10 s first, then is sampled every 5 s. Growth counts only the second half, so start-up work that levels off passes and a leak that keeps climbing fails. CPU *time* (not %) is used because it is stable on shared runners. Budgets are set at ~2x today's measured value, so a real regression fails and noise does not.
 
 ## Benchmarks
 `--bench` stays per app and is run by hand before a release. CI does not gate on timings.
