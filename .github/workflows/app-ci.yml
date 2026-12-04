@@ -71,6 +71,21 @@ jobs:
         run: python .appkit/scripts/appkit.py package --ci
       - name: Install, reinstall, uninstall
         run: python .appkit/scripts/appkit.py install-test --ci
+      # The runner's only OpenGL is Windows' 1.1 fallback; glow needs 2+. Mesa's software
+      # driver (llvmpipe) lets the app open its window. Used by the probe only, never shipped.
+      - name: Software OpenGL for the probe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESA: "26.3.1"
+        run: |
+          $dir = "$env:RUNNER_TEMP\mesa"
+          gh release download $env:MESA --repo pal1000/mesa-dist-win --pattern "*-release-msvc.7z" --dir $dir
+          $archive = Get-Item "$dir\*.7z"
+          "Mesa $env:MESA $($archive.Name) sha256 $((Get-FileHash $archive.FullName).Hash)"
+          7z x -y "-o$dir\x" $archive.FullName x64 | Out-Null
+          if (-not (Test-Path "$dir\x\x64\opengl32.dll")) { throw "opengl32.dll not found in $($archive.Name)" }
+          "APPKIT_GL_DIR=$dir\x\x64" >> $env:GITHUB_ENV
       - name: CPU and memory budgets
         run: python .appkit/scripts/appkit.py probe --ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -83,6 +98,8 @@ jobs:
         if: always()
         with:
           name: probe-report
-          path: probe-report.json
+          path: |
+            probe-report.json
+            probe-output.txt
           if-no-files-found: ignore
           retention-days: 30

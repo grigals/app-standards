@@ -21,6 +21,7 @@ expect = ["NetScan.exe", "THIRD-PARTY-LICENSES.txt"]
 
 [probe]
 args = ["--demo"]
+settle_seconds = 10
 idle_seconds = 30
 startup_ms = 1500
 idle_cpu_ms = 300
