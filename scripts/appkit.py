@@ -240,7 +240,9 @@ def cmd_probe(a) -> int:
             "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage",
             "PrivateUsage")]
 
-    proc = subprocess.Popen([str(exe), *b.get("args", ["--demo"])])
+    log = ROOT / "probe-output.txt"
+    out = log.open("w", encoding="utf-8")
+    proc = subprocess.Popen([str(exe), *b.get("args", ["--demo"])], stdout=out, stderr=subprocess.STDOUT)
     h = k32.OpenProcess(0x1000 | 0x0400 | 0x0010, False, proc.pid)  # query limited, query, vm read
 
     def sample():
@@ -269,11 +271,28 @@ def cmd_probe(a) -> int:
     while not has_window() and time.monotonic() - t0 < 20 and proc.poll() is None:
         time.sleep(0.02)
     startup_ms = (time.monotonic() - t0) * 1000
+
+    def fail(why: str) -> int:
+        if proc.poll() is None:
+            proc.kill()
+        out.close()
+        tail = log.read_text("utf-8", "replace").strip().splitlines()[-20:]
+        print(f"FAIL  probe: {why}" + ("".join("\n  " + l for l in tail) if tail else ""))
+        return 1
+
+    # A process that is gone measures as zero everywhere, which would pass every budget.
+    if proc.poll() is not None:
+        return fail(f"the app exited with code {proc.returncode} before showing a window")
+    if not has_window():
+        return fail("no visible window within 20 s")
     time.sleep(3)  # settle: first frames, fonts, caches
     first = sample()
     time.sleep(b.get("idle_seconds", 30))
+    if proc.poll() is not None:
+        return fail(f"the app exited with code {proc.returncode} while idle")
     last = sample()
     proc.terminate()
+    out.close()
     report = {
         "startup_ms": round(startup_ms),
         "idle_cpu_ms": round(last["cpu_ms"] - first["cpu_ms"]),
@@ -284,8 +303,8 @@ def cmd_probe(a) -> int:
     (ROOT / "probe-report.json").write_text(json.dumps(report, indent=2), "utf-8")
     bad = [f"{k} {v} > {b[k]}" for k, v in report.items() if k in b and v > b[k]]
     line = ", ".join(f"{k} {v}" for k, v in report.items())
-    if bad or startup_ms >= 20_000:
-        print(f"FAIL  probe: {'; '.join(bad) or 'no window within 20 s'}\n  {line}")
+    if bad or first["ws_mb"] <= 0:
+        print(f"FAIL  probe: {'; '.join(bad) or 'could not read the process'}\n  {line}")
         return 1
     print(f"ok    probe: {line}")
     return 0

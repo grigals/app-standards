@@ -83,6 +83,8 @@ jobs:
         if: always()
         with:
           name: probe-report
-          path: probe-report.json
+          path: |
+            probe-report.json
+            probe-output.txt
           if-no-files-found: ignore
           retention-days: 30
