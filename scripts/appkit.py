@@ -240,9 +240,22 @@ def cmd_probe(a) -> int:
             "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage",
             "PrivateUsage")]
 
+    env = dict(os.environ)
+    gl = os.environ.get("APPKIT_GL_DIR")
+    if gl:
+        # CI runners have no OpenGL 2+ driver, so eframe/glow cannot start. Run a copy of the exe
+        # beside Mesa's software OpenGL (opengl32.dll from mesa-dist-win), never in target/.
+        run_dir = ROOT / "probe-run"
+        shutil.rmtree(run_dir, ignore_errors=True)
+        run_dir.mkdir()
+        shutil.copy2(exe, run_dir / exe.name)
+        for dll in pathlib.Path(gl).glob("*.dll"):
+            shutil.copy2(dll, run_dir / dll.name)
+        exe = run_dir / exe.name
+        env["GALLIUM_DRIVER"] = "llvmpipe"
     log = ROOT / "probe-output.txt"
     out = log.open("w", encoding="utf-8")
-    proc = subprocess.Popen([str(exe), *b.get("args", ["--demo"])], stdout=out, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen([str(exe), *b.get("args", ["--demo"])], stdout=out, stderr=subprocess.STDOUT, env=env)
     h = k32.OpenProcess(0x1000 | 0x0400 | 0x0010, False, proc.pid)  # query limited, query, vm read
 
     def sample():
