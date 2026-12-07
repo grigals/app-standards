@@ -1,5 +1,6 @@
 # Reusable release. Compiles nothing: publishes the dist/ that app-ci.yml built on main
-# for the tagged commit. A tag with a dash (v1.2.0-beta.1) becomes a pre-release (Test channel).
+# for the tagged commit. A tag with a dash (v1.2.0-beta.1) becomes a pre-release (Test channel),
+# and may also come from the test branch (dev), so test versions need not go through main.
 name: App release
 
 on:
@@ -13,6 +14,10 @@ on:
         description: "File name of the app's CI workflow"
         type: string
         default: ci.yml
+      test-branch:
+        description: "Branch whose CI may also be released, as a pre-release only"
+        type: string
+        default: dev
 
 permissions:
   contents: read
@@ -37,22 +42,29 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match version $version in app/Cargo.toml"
             exit 1
           fi
-      - name: Take the files CI built on main for this commit
+      - name: Take the files CI built for this commit
         env:
           GH_TOKEN: ${{ github.token }}
           CI_FILE: ${{ inputs.ci-workflow }}
+          TEST_BRANCH: ${{ inputs.test-branch }}
         run: |
+          branches=(main)
+          case "$GITHUB_REF_NAME" in *-*) branches+=("$TEST_BRANCH") ;; esac
           runs() {
-            gh run list --repo "$GITHUB_REPOSITORY" --workflow "$CI_FILE" --branch main --commit "$GITHUB_SHA" \
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow "$CI_FILE" --branch "$1" --commit "$GITHUB_SHA" \
               --limit 20 --json databaseId,status,conclusion,event \
-              --jq "[.[] | select(.event == \"push\" or .event == \"workflow_dispatch\")] | $1"
+              --jq "[.[] | select(.event == \"push\" or .event == \"workflow_dispatch\")] | $2"
           }
-          for id in $(runs 'map(select(.status != "completed")) | .[].databaseId'); do
-            gh run watch "$id" --repo "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+          id=
+          for branch in "${branches[@]}"; do
+            for run in $(runs "$branch" 'map(select(.status != "completed")) | .[].databaseId'); do
+              gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+            done
+            id=$(runs "$branch" 'map(select(.conclusion == "success")) | .[0].databaseId // empty')
+            [ -n "$id" ] && break
           done
-          id=$(runs 'map(select(.conclusion == "success")) | .[0].databaseId // empty')
           if [ -z "$id" ]; then
-            echo "::error::CI on main has not passed for $GITHUB_SHA. Tag a commit of main whose CI passed."
+            echo "::error::CI on ${branches[*]} has not passed for $GITHUB_SHA. Tag a commit whose CI passed there (the test branch only for tags with a dash)."
             exit 1
           fi
           gh run download "$id" --repo "$GITHUB_REPOSITORY" --name dist --dir dist
