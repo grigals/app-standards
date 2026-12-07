@@ -343,7 +343,10 @@ def cmd_release(a) -> int:
         return 1
     run(["git", "commit", "-qam", f"Release v{v}"], cwd=ROOT)
     run(["git", "tag", f"v{v}"], cwd=ROOT)
-    print(f"ok    committed and tagged v{v}. Push when CI on main is green:\n      git push origin main v{v}")
+    branch = run(["git", "branch", "--show-current"], cwd=ROOT).stdout.strip() or "main"
+    if "-" not in v and branch != "main":
+        print(f"note  only test versions (with a dash) are released from {branch}; this one needs main")
+    print(f"ok    committed and tagged v{v}. Push when CI on {branch} is green:\n      git push origin {branch} v{v}")
     return 0
 
 

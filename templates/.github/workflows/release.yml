@@ -1,5 +1,6 @@
 # Managed by grigals/app-standards (appkit.py sync). Change it there.
 # Push a tag vX.Y.Z matching app/Cargo.toml on a main commit whose CI passed: `appkit.py release X.Y.Z`.
+# A test version (vX.Y.Z-beta.N) may also be tagged on a dev commit whose CI passed.
 name: Release
 on:
   push:
